@@ -1,0 +1,43 @@
+{
+  "name": "opencode-custom-providers-gui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenCode Desktop settings tab for managing OpenAI-compatible custom providers: fetch models, pick them in bulk, and edit opencode.json safely.",
+  "license": "MIT",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "ai",
+    "openai-compatible",
+    "solidjs"
+  ],
+  "exports": {
+    ".": "./dist/index.js",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "pnpm run build:server && pnpm run build:gui",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build:gui": "vite build",
+    "typecheck": "tsc --noEmit",
+    "watch": "vite build --watch",
+    "setup": "node scripts/setup.mjs",
+    "remove": "node scripts/remove.mjs"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.5.1",
+    "jsonc-parser": "^3.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.12.2",
+    "effect": "4.1.0",
+    "solid-js": "1.9.17",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vite-plugin-solid": "2.11.10"
+  }
+}
