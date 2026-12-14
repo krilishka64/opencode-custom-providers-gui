@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Downloaded vendor logos: present in the repo only as an empty folder
+assets/vendor-icons/*
+!assets/vendor-icons/.gitkeep
+
+# Local environment and logs
+.env
+.env.*
+!.env.example
+*.log
+
+# OS clutter
+.DS_Store
+Thumbs.db
