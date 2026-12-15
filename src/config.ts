@@ -161,7 +161,9 @@ export function listProviders(pluginDir: string): ListResult {
     providers,
     icons: cachedIcons(
       pluginDir,
-      providers.flatMap((provider) => provider.models),
+      providers.flatMap((provider) =>
+        provider.models.map((model) => ({ model, providerId: provider.id })),
+      ),
     ),
   }
 }
@@ -384,9 +386,15 @@ export async function fetchModels(
   baseURL: string,
   apiKey: string,
   pluginDir: string,
+  providerId = "",
 ): Promise<FetchResult> {
   const probe = await probeModels(baseURL, apiKey)
-  const icons = probe.ok ? await ensureIcons(pluginDir, probe.models) : {}
+  const icons = probe.ok
+    ? await ensureIcons(
+        pluginDir,
+        probe.models.map((model) => ({ model, providerId })),
+      )
+    : {}
   return { ok: probe.ok, url: probe.url, error: probe.error, models: probe.models, icons }
 }
 

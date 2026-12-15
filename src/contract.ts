@@ -8,10 +8,12 @@ export interface ProviderModel {
   readonly ownedBy?: string
 }
 
-/** An SVG logo is inlined so `currentColor` can follow the theme; raster logos stay data URIs. */
-export type VendorIconSource =
-  | { readonly type: "svg"; readonly content: string }
-  | { readonly type: "img"; readonly src: string }
+/**
+ * A monochrome SVG logo. The window never renders it as an image: the markup is
+ * used as a CSS mask so only `currentColor` shows through and the icon follows
+ * the active theme.
+ */
+export type VendorIconSource = { readonly type: "svg"; readonly content: string }
 
 export interface ProviderInfo {
   readonly id: string
@@ -61,10 +63,7 @@ const Model = Schema.Struct({
   ownedBy: Schema.optional(Schema.String),
 })
 
-const IconSource = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("svg"), content: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("img"), src: Schema.String }),
-])
+const IconSource = Schema.Struct({ type: Schema.Literal("svg"), content: Schema.String })
 
 const Provider = Schema.Struct({
   id: Schema.String,
@@ -124,6 +123,13 @@ export const CustomProviders = Ipc.define({
     },
     remove: { input: Schema.Struct({ id: Schema.String }), output: DeleteOutput },
     test: { input: Schema.Struct({ baseURL: Schema.String, apiKey: Schema.String }), output: TestOutput },
-    fetchModels: { input: Schema.Struct({ baseURL: Schema.String, apiKey: Schema.String }), output: FetchOutput },
+    fetchModels: {
+      input: Schema.Struct({
+        baseURL: Schema.String,
+        apiKey: Schema.String,
+        providerId: Schema.optional(Schema.String),
+      }),
+      output: FetchOutput,
+    },
   },
 })

@@ -49,12 +49,15 @@ Managing selected models and saving or deleting a provider configuration.
   list.
 - **Connection test.** Checks the endpoint and reports the HTTP status and how
   many models were found before you save anything.
-- **Automatic vendor icons.** Every model row shows the vendor logo, resolved
-  from the model id, name or `owned_by` field. Logos come from
-  [`@lobehub/icons-static-svg`](https://github.com/lobehub/lobe-icons) first, then
-  raster fallbacks, and are cached locally in `assets/vendor-icons`. SVGs are
-  inlined so they follow the light or dark theme; raster logos are shown
-  monochrome. Vendors without a logo get a neutral outline.
+- **Automatic monochrome vendor icons.** Every model row shows the vendor
+  logo, resolved from the model id, name, `owned_by` field and provider id. A
+  cached Lobe Icons manifest supplies the real monochrome slug set, a cached
+  models.dev index maps model families to their lab (`nemotron` → `nvidia`),
+  and a small built-in map covers the first offline run. `-color` and `-text`
+  variants are never requested. Logos are cached locally in
+  `assets/vendor-icons` and drawn as CSS masks, so every icon stays grey and
+  follows the light, dark or custom OpenCode theme. Vendors without a logo get
+  a neutral outline.
 - **RU/EN localization.** The UI language follows the OpenCode interface locale,
   then the `locale` field of your config, then the browser language, then
   English.
@@ -129,7 +132,7 @@ global config at `~/.config/opencode/opencode.json`
 ```
 
 On Windows use forward slashes, for example
-`"C:/Users/you/Desktop/opencode-custom-providers-gui"`.
+`"C:/absolute/path/to/opencode-custom-providers-gui"`.
 
 Restart OpenCode Desktop, open **Settings → Custom Providers**, add a provider,
 then press **Fetch Models**.
@@ -163,7 +166,7 @@ request:
 | `src/gui.tsx` | Settings tab, forms, model picker, vendor icons |
 | `src/contract.ts` | IPC schemas between the window and the main process |
 | `src/config.ts` | `opencode.json` reading/editing, model fetching, connection test |
-| `src/icons.ts` | Logo download, cache and SVG/raster loading |
+| `src/icons.ts` | Monochrome SVG download, cache versioning and resolution |
 | `src/vendors.ts` | Model → vendor slug mapping |
 | `src/i18n.ts` | EN/RU copy |
 | `src/index.ts` | Server part that registers the plugin id |
@@ -184,8 +187,10 @@ The GUI bundle is produced by the Vite preset
 `@opencode/plugin/gui/vite`, which keeps `solid-js`, `@opencode/plugin/gui` and
 Node built-ins external and inlines everything else.
 
-Downloaded logos land in `assets/vendor-icons/` and are ignored by git. Delete
-that folder to force a clean re-download.
+Downloaded logos and the two metadata caches (`manifest.json` for the Lobe slug
+list, `models-index.json` for models.dev) land in `assets/vendor-icons/` and are
+ignored by git. Delete that folder to force a clean re-download; the resolver
+also clears it automatically whenever `CACHE_VERSION` changes.
 
 ## Project layout
 

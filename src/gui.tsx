@@ -11,7 +11,6 @@ import { Plugin, SettingsPage, Style } from "@opencode/plugin/gui"
 import { CustomProviders } from "./contract"
 import type { ProviderInfo, ProviderModel, VendorIconSource } from "./contract"
 import { messages, translator, type Translate } from "./i18n"
-import { vendorOf } from "./vendors"
 import { BUILTIN_PROVIDERS, deleteProvider, fetchModels, listProviders, saveProvider, testConnection } from "./config"
 import { ensureIconDirectory, pluginDirectory } from "./icons"
 
@@ -73,19 +72,16 @@ function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
 
-/** SVG logos are inlined with `currentColor`, so they follow the app theme. */
-function themeSvg(markup: string): string {
-  return markup
-    .replace(/fill\s*=\s*(["'])\s*#0{3,6}\s*\1/gi, 'fill="currentColor"')
-    .replace(/fill\s*=\s*(["'])\s*black\s*\1/gi, 'fill="currentColor"')
+/**
+ * A cached SVG is used as a CSS mask, so its own colours are ignored and the
+ * icon inherits the surrounding text colour in every OpenCode theme.
+ */
+function svgUrl(markup: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`
 }
 
 function vectorOf(icon: VendorIconSource | undefined) {
   return icon?.type === "svg" ? icon : undefined
-}
-
-function rasterOf(icon: VendorIconSource | undefined) {
-  return icon?.type === "img" ? icon : undefined
 }
 
 /** A cached vendor logo, or a neutral outline when no source had one. */
@@ -93,56 +89,41 @@ function VendorIcon(props: {
   model: { id: string; name?: string; ownedBy?: string }
   icons: Readonly<Record<string, VendorIconSource>>
 }) {
-  const icon = () => props.icons[vendorOf(props.model)]
+  const icon = () => props.icons[props.model.id]
 
   return (
     <span class="cp-vendor" aria-hidden="true">
       <Show
         when={vectorOf(icon())}
         fallback={
-          <Show
-            when={rasterOf(icon())}
-            fallback={
-              <span class="cp-vendor-empty">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                  <rect
-                    x="2.25"
-                    y="2.25"
-                    width="11.5"
-                    height="11.5"
-                    rx="2.5"
-                    stroke="currentColor"
-                    stroke-width="1.2"
-                  />
-                  <path
-                    d="M5 9.6 6.9 7.4l1.7 1.9 1.3-1.3 1.1 1.6"
-                    stroke="currentColor"
-                    stroke-width="1.1"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                </svg>
-              </span>
-            }
-          >
-            {(raster) => (
-              <img
-                src={raster().src}
-                width="16"
-                height="16"
-                alt=""
-                style={{
-                  "object-fit": "contain",
-                  "flex-shrink": "0",
-                  filter: "grayscale(100%) contrast(1.15)",
-                  opacity: "0.85",
-                }}
+          <span class="cp-vendor-empty">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect
+                x="2.25"
+                y="2.25"
+                width="11.5"
+                height="11.5"
+                rx="2.5"
+                stroke="currentColor"
+                stroke-width="1.2"
               />
-            )}
-          </Show>
+              <path
+                d="M5 9.6 6.9 7.4l1.7 1.9 1.3-1.3 1.1 1.6"
+                stroke="currentColor"
+                stroke-width="1.1"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
         }
       >
-        {(vector) => <span class="cp-vendor-svg" innerHTML={themeSvg(vector().content)} />}
+        {(vector) => (
+          <span
+            class="cp-vendor-mask"
+            style={`--cp-icon: url("${svgUrl(vector().content)}")`}
+          />
+        )}
       </Show>
     </span>
   )
@@ -164,8 +145,8 @@ const styles = `
 .cp-model:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 .cp-model input { margin: 0; accent-color: currentColor; }
 .cp-vendor { display: inline-flex; flex: none; flex-shrink: 0; width: 16px; height: 16px; align-items: center; justify-content: center; color: var(--text-base, #e4e4e7); }
+.cp-vendor-mask { display: block; width: 16px; height: 16px; background-color: currentColor; -webkit-mask-image: var(--cp-icon); mask-image: var(--cp-icon); -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; }
 .cp-vendor svg { display: block; width: 16px; height: 16px; }
-.cp-vendor img { display: block; width: 16px; height: 16px; object-fit: contain; filter: grayscale(100%) contrast(1.15); opacity: .85; }
 .cp-vendor-empty { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--text-subtle, #71717a); }
 .cp-model-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cp-model-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -482,7 +463,7 @@ export default Plugin.define({
       setState("fetching", true)
       setStatus("info", t("fetching"))
       try {
-        const result = await client.fetchModels({ baseURL, apiKey: draft.apiKey })
+        const result = await client.fetchModels({ baseURL, apiKey: draft.apiKey, providerId: draft.id })
         if (ctx.signal.aborted) return
         if (!result.ok) {
           setStatus(
@@ -853,7 +834,7 @@ export default Plugin.define({
       save: (input) => saveProvider(input.provider, input.previousId),
       remove: (input) => deleteProvider(input.id),
       test: (input) => testConnection(input.baseURL, input.apiKey),
-      fetchModels: (input) => fetchModels(input.baseURL, input.apiKey, pluginDir),
+      fetchModels: (input) => fetchModels(input.baseURL, input.apiKey, pluginDir, input.providerId ?? ""),
     })
   },
 })

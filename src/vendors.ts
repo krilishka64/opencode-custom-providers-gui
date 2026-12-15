@@ -1,15 +1,10 @@
 /**
- * Model → vendor slug. Shared by the window, which looks icons up, and the
- * main process, which downloads them.
+ * Model → vendor tokens.
  *
- * The slug names the cached logo file (`openai.svg`) and keys the icon map. It
- * matches the file names of `@lobehub/icons-static-svg`, which is where the
- * logos come from first.
+ * These helpers are pure: no filesystem, no network. `icons.ts` combines them
+ * with the cached Lobe Icons manifest and the models.dev index, so vendor
+ * aliases come from data instead of a hard-coded table.
  */
-
-export const UNKNOWN_VENDOR = "unknown"
-
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]*$/
 
 export interface VendorModel {
   readonly id: string
@@ -17,89 +12,191 @@ export interface VendorModel {
   readonly ownedBy?: string
 }
 
-/**
- * Keywords per slug, checked against `id`, `name` and `owned_by` in lower case.
- * The order matters: the first row with a hit wins.
- */
-const FAMILIES: ReadonlyArray<readonly [string, readonly string[]]> = [
-  [
-    "openai",
-    ["openai", "gpt-", "o1-", "o3-", "o4-", "chatgpt", "text-embedding-", "whisper-", "dall-e"],
-  ],
-  ["claude", ["anthropic", "claude"]],
-  ["deepseek", ["deepseek"]],
-  ["gemini", ["google", "gemini"]],
-  ["gemma", ["gemma"]],
-  ["qwen", ["qwen", "qwq"]],
-  ["meta", ["meta", "llama"]],
-  ["mistral", ["mistral", "mixtral", "codestral", "pixtral"]],
-  ["grok", ["xai", "grok"]],
-  ["doubao", ["doubao", "seed-"]],
-  ["bytedance", ["bytedance"]],
-  ["zai", ["glm", "chatglm", "z-ai", "zai", "zhipu"]],
-  ["xiaomimimo", ["xiaomi", "mimo"]],
-  ["kimi", ["kimi", "moonshot"]],
-  ["minimax", ["minimax"]],
-  ["hunyuan", ["tencent", "hunyuan", "hy3", "hy4"]],
-  ["baidu", ["baidu", "ernie"]],
-  ["baai", ["baai", "bge-"]],
-  ["aws", ["amazon", "aws", "nova-", "titan-"]],
-  ["aionlabs", ["aion"]],
-  ["cohere", ["cohere", "command-r"]],
-  ["perplexity", ["perplexity", "sonar"]],
-  ["yi", ["yi-"]],
-  ["yandex", ["yandex"]],
-  ["sber", ["giga", "frida", "kandinsky", "sber"]],
-]
-
-/**
- * Slugs to try in the icon sources before giving up, best first. Only the first
- * one is the vendor key, so the cached file always matches what the window asks
- * for: `xiaomimimo` is not in Lobe Icons, `xiaomi` is (via a raster fallback).
- */
-const ALTERNATES: Readonly<Record<string, readonly string[]>> = {
-  xiaomimimo: ["xiaomimimo", "xiaomi"],
+/** Lower-case words separated by any non-alphanumeric character. */
+export function tokenize(value: string): string[] {
+  return [...new Set(value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))]
 }
 
-/** Every slug worth downloading for a vendor, best first. */
-export function slugCandidates(vendor: string): readonly string[] {
-  return ALTERNATES[vendor] ?? [vendor]
+/** A single slug-ish form: `MiMo V2.6` → `mimo-v2-6`. */
+export function normalise(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
 }
 
-function match(field: string): string {
-  for (const [slug, needles] of FAMILIES) {
-    if (needles.some((needle) => field.includes(needle))) return slug
+/**
+ * Words that describe a variant, a size or a hosting detail rather than the
+ * vendor that owns the model. They are ignored during direct manifest matching
+ * so a slug such as `make` cannot win over a real model family token.
+ */
+const STOPWORDS = new Set([
+  "ai",
+  "api",
+  "app",
+  "assistant",
+  "audio",
+  "auto",
+  "automatic",
+  "base",
+  "bedrock",
+  "beta",
+  "chat",
+  "cloudflare",
+  "code",
+  "coder",
+  "custom",
+  "data",
+  "default",
+  "dev",
+  "docs",
+  "embedding",
+  "exp",
+  "experimental",
+  "fireworks",
+  "free",
+  "groq",
+  "hub",
+  "image",
+  "inference",
+  "instruct",
+  "it",
+  "lab",
+  "labs",
+  "lambda",
+  "large",
+  "latest",
+  "lite",
+  "make",
+  "max",
+  "medium",
+  "mini",
+  "model",
+  "models",
+  "nano",
+  "official",
+  "online",
+  "open",
+  "openrouter",
+  "plus",
+  "preview",
+  "pro",
+  "reasoning",
+  "replicate",
+  "rerank",
+  "search",
+  "small",
+  "stable",
+  "standard",
+  "sync",
+  "text",
+  "thinking",
+  "together",
+  "tool",
+  "tools",
+  "turbo",
+  "ultra",
+  "v1",
+  "v2",
+  "v3",
+  "v4",
+  "v5",
+  "vision",
+  "web",
+  "workers",
+])
+
+/** A token worth looking up in the Lobe Icons manifest. */
+export function isCandidateToken(token: string): boolean {
+  if (token.length < 2) return false
+  if (/^\d+$/.test(token)) return false
+  if (/^\d+(?:\.\d+)?[bkm]$/.test(token)) return false
+  if (/^\d+x\d+[bkm]?$/.test(token)) return false
+  return !STOPWORDS.has(token)
+}
+
+export interface FallbackMatch {
+  readonly slug: string
+  readonly length: number
+}
+
+/**
+ * Minimal fallback for the first cold start and for a fully offline run. It is
+ * intentionally small: the manifest and the models.dev index carry the real
+ * aliases. The longest matching needle wins, so
+ * `llama-3.1-nemotron-70b-instruct` maps to NVIDIA through `nemotron` rather
+ * than to Meta through `llama`.
+ */
+export const FALLBACK_SLUGS: Readonly<Record<string, string>> = {
+  nemotron: "nvidia",
+  gpt: "openai",
+  o1: "openai",
+  o3: "openai",
+  o4: "openai",
+  claude: "anthropic",
+  gemini: "google",
+  gemma: "google",
+  llama: "meta",
+  grok: "xai",
+  kimi: "moonshot",
+  glm: "zai",
+  chatglm: "zai",
+  zhipu: "zai",
+  zhipuai: "zai",
+  zai: "zai",
+  "z-ai": "zai",
+  "zai-org": "zai",
+  qwen: "qwen",
+  qwq: "qwen",
+  qvq: "qwen",
+  tongyi: "qwen",
+  alibaba: "qwen",
+  alibabacloud: "qwen",
+  abab: "minimax",
+  ernie: "baidu",
+  baidu: "baidu",
+  phi: "microsoft",
+  mimo: "xiaomimimo",
+  xiaomi: "xiaomimimo",
+  doubao: "doubao",
+  bytedance: "doubao",
+  hunyuan: "hunyuan",
+  tencent: "hunyuan",
+  amazon: "aws",
+  "amazon-bedrock": "aws",
+  bedrock: "aws",
+  nova: "aws",
+  titan: "aws",
+  bge: "baai",
+  mathstral: "mistral",
+  codestral: "mistral",
+  mistralai: "mistral",
+  "meta-llama": "meta",
+  "x-ai": "xai",
+}
+
+/**
+ * Strips a trailing version or size from a model token of four or more
+ * characters: `qwen3` → `qwen`, `gemma2` → `gemma`, `gpt4o` → `gpt`,
+ * `deepseekv3` → `deepseek`. Short valid slugs such as `o1`, `o3`, `o4` are
+ * left untouched. Returns `null` when nothing was stripped.
+ */
+export function versionStem(token: string): string | null {
+  if (token.length < 4) return null
+
+  const stem = token.replace(/(?:\d+[a-z]{0,2}|v\d+)$/, "")
+  if (stem === token || stem.length < 2) return null
+  return stem
+}
+
+/** The best fallback slug for a token, or `null` when nothing matches. */
+export function fallbackSlug(value: string): FallbackMatch | null {
+  const key = normalise(value)
+  if (!key) return null
+
+  let best: FallbackMatch | null = null
+  for (const [needle, slug] of Object.entries(FALLBACK_SLUGS)) {
+    const exact = key === needle
+    const prefix = needle.length >= 3 && key.startsWith(needle)
+    if (!exact && !prefix) continue
+    if (best === null || needle.length > best.length) best = { slug, length: needle.length }
   }
-  return UNKNOWN_VENDOR
-}
-
-/**
- * `gpt-4o` → `openai`, `doubao-seed-2.0-lite` → `doubao`,
- * `z-ai/glm-5.2` → `zai`, `MiMo V2.6 Flash` → `xiaomimimo`, `gigachat` →
- * `sber`, unknown → `unknown`.
- *
- * Keywords are tried over the whole lower-case `id`, `name` and `owned_by`
- * first, so `z-ai/glm-5.2` and `glm-5.3` land on the same icon. Only when no
- * keyword hits does the `vendor/model` prefix decide, which keeps a provider
- * that is not in the icon set from hiding the family that is.
- */
-export function vendorOf(model: VendorModel): string {
-  const id = model.id.trim().toLowerCase()
-  const fields = [id, (model.name ?? "").trim().toLowerCase(), (model.ownedBy ?? "").trim().toLowerCase()]
-
-  const byKeyword = match(fields.join(" "))
-  if (byKeyword !== UNKNOWN_VENDOR) return byKeyword
-
-  const slash = id.indexOf("/")
-  if (slash <= 0) return UNKNOWN_VENDOR
-
-  const prefix = id.slice(0, slash)
-  const byPrefix = match(prefix)
-  if (byPrefix !== UNKNOWN_VENDOR) return byPrefix
-
-  // `aion-labs` → `aionlabs`, the spelling Lobe Icons uses.
-  const normalised = prefix.replace(/-/g, "")
-  if (!SLUG_PATTERN.test(normalised)) return UNKNOWN_VENDOR
-  const byNormalised = match(normalised)
-  return byNormalised !== UNKNOWN_VENDOR ? byNormalised : normalised
+  return best
 }
