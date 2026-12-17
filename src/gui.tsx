@@ -84,6 +84,173 @@ function vectorOf(icon: VendorIconSource | undefined) {
   return icon?.type === "svg" ? icon : undefined
 }
 
+/**
+ * The settings page scrolls inside a container the host owns, not this file.
+ * Saving, deleting, fetching and testing all rebuild rows below the visible
+ * area, which can make the host (or the browser) clamp the scroll position.
+ *
+ * Every scrollable frame above the clicked point and around the focused
+ * element is recorded before the action and put back after the list has
+ * re-rendered. Frame lookup follows shadow roots, so a host that hides its
+ * scroller behind one is covered too. Scrolling during a long request cancels
+ * the restore, so the user's own movement always wins.
+ */
+interface ScrollPoint {
+  readonly x: number
+  readonly y: number
+}
+
+interface ScrollTarget {
+  readonly element: HTMLElement | null
+  readonly top: number
+  readonly left: number
+}
+
+interface ScrollSnapshot {
+  readonly targets: readonly ScrollTarget[]
+  readonly point: ScrollPoint | null
+  cancelled: boolean
+  detach: () => void
+}
+
+let lastPointer: ScrollPoint | null = null
+let pointerTracked = false
+let activeDetach: (() => void) | null = null
+
+function trackPointer(): void {
+  if (pointerTracked) return
+  pointerTracked = true
+  const remember = (event: MouseEvent) => {
+    lastPointer = { x: event.clientX, y: event.clientY }
+  }
+  document.addEventListener("pointerdown", remember, { capture: true, passive: true })
+  document.addEventListener("mousedown", remember, { capture: true, passive: true })
+  document.addEventListener("click", remember, { capture: true, passive: true })
+}
+
+/** The element and every ancestor, crossing shadow-root boundaries. */
+function ancestorsOf(node: Element | null): HTMLElement[] {
+  const chain: HTMLElement[] = []
+  let current: Node | null = node
+  while (current) {
+    if (current instanceof HTMLElement) chain.push(current)
+    if (current.parentElement) {
+      current = current.parentElement
+      continue
+    }
+    const root = current.getRootNode()
+    if (root instanceof ShadowRoot) {
+      current = root.host
+      continue
+    }
+    break
+  }
+  return chain
+}
+
+function scrollableFrames(node: Element | null): HTMLElement[] {
+  return ancestorsOf(node).filter((element) => {
+    const overflowY = getComputedStyle(element).overflowY
+    const scrolls = overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay"
+    return scrolls && element.scrollHeight - element.clientHeight > 1
+  })
+}
+
+function scrollableFramesAt(point: ScrollPoint | null): HTMLElement[] {
+  const frames = new Set<HTMLElement>()
+  if (!point) return []
+  for (const element of document.elementsFromPoint(point.x, point.y)) {
+    for (const frame of scrollableFrames(element)) frames.add(frame)
+  }
+  return [...frames]
+}
+
+function captureScroll(point: ScrollPoint | null = lastPointer): ScrollSnapshot {
+  trackPointer()
+  activeDetach?.()
+
+  const frames = new Set<HTMLElement>([
+    ...scrollableFramesAt(point),
+    ...scrollableFrames(document.activeElement),
+  ])
+  const targets: ScrollTarget[] = [...frames].map((element) => ({
+    element,
+    top: element.scrollTop,
+    left: element.scrollLeft,
+  }))
+  const scrolling = document.scrollingElement
+  if (scrolling instanceof HTMLElement) {
+    targets.push({ element: scrolling, top: scrolling.scrollTop, left: scrolling.scrollLeft })
+  }
+  targets.push({ element: null, top: window.scrollY, left: window.scrollX })
+
+  const snapshot: ScrollSnapshot = {
+    targets,
+    point,
+    cancelled: false,
+    detach: () => {},
+  }
+
+  const cancel = () => {
+    snapshot.cancelled = true
+  }
+  const cancelOnDrag = (event: PointerEvent) => {
+    if (event.buttons !== 0) snapshot.cancelled = true
+  }
+  const passive = { capture: true, passive: true } as const
+  window.addEventListener("wheel", cancel, passive)
+  window.addEventListener("touchmove", cancel, passive)
+  window.addEventListener("pointermove", cancelOnDrag, passive)
+  window.addEventListener("keydown", cancel, { capture: true })
+
+  snapshot.detach = () => {
+    window.removeEventListener("wheel", cancel, true)
+    window.removeEventListener("touchmove", cancel, true)
+    window.removeEventListener("pointermove", cancelOnDrag, true)
+    window.removeEventListener("keydown", cancel, true)
+    if (activeDetach === snapshot.detach) activeDetach = null
+  }
+  activeDetach = snapshot.detach
+
+  return snapshot
+}
+
+function restoreScroll(snapshot: ScrollSnapshot): void {
+  const apply = () => {
+    if (snapshot.cancelled) return
+
+    let connected = 0
+    for (const target of snapshot.targets) {
+      const element = target.element
+      if (element === null) {
+        window.scrollTo({ left: target.left, top: target.top, behavior: "instant" })
+        continue
+      }
+      if (!element.isConnected) continue
+      connected += 1
+      element.scrollTo({ left: target.left, top: target.top, behavior: "instant" })
+    }
+
+    // The host replaced its scroll container: find the new one under the same
+    // point and restore the position that belonged to the old one.
+    if (connected === 0) {
+      const reference = snapshot.targets.find((target) => target.element !== null)
+      const frame = scrollableFramesAt(snapshot.point)[0]
+      if (reference && frame) frame.scrollTop = reference.top
+    }
+  }
+
+  apply()
+  requestAnimationFrame(() => {
+    apply()
+    requestAnimationFrame(apply)
+  })
+  setTimeout(() => {
+    apply()
+    snapshot.detach()
+  }, 200)
+}
+
 /** A cached vendor logo, or a neutral outline when no source had one. */
 function VendorIcon(props: {
   model: { id: string; name?: string; ownedBy?: string }
@@ -364,6 +531,7 @@ export default Plugin.define({
     async function save() {
       const draft = state.draft
       if (!draft) return
+      const point = lastPointer
 
       const name = draft.name.trim()
       const id = draft.id.trim()
@@ -388,6 +556,7 @@ export default Plugin.define({
         if (!overwrite) return
       }
 
+      const scroll = captureScroll(point)
       setState("saving", true)
       setStatus("info", t("saving"))
       try {
@@ -414,6 +583,7 @@ export default Plugin.define({
         setStatus("error", t("errSave", { error: errorText(cause) }))
       } finally {
         setState("saving", false)
+        restoreScroll(scroll)
       }
     }
 
@@ -421,6 +591,7 @@ export default Plugin.define({
       const id = state.selectedId
       const provider = state.providers.find((item) => item.id === id)
       if (!id || !provider) return
+      const point = lastPointer
 
       const confirmed = await ctx.dialogs.confirm({
         title: t("deleteTitle", { name: provider.name }),
@@ -431,6 +602,7 @@ export default Plugin.define({
       })
       if (!confirmed) return
 
+      const scroll = captureScroll(point)
       setState("deleting", true)
       try {
         const result = await client.remove({ id })
@@ -451,6 +623,7 @@ export default Plugin.define({
         setStatus("error", t("errDelete", { error: errorText(cause) }))
       } finally {
         setState("deleting", false)
+        restoreScroll(scroll)
       }
     }
 
@@ -460,6 +633,7 @@ export default Plugin.define({
       const baseURL = draft.baseURL.trim()
       if (!URL_PATTERN.test(baseURL)) return setStatus("error", t("errInvalidURL"))
 
+      const scroll = captureScroll()
       setState("fetching", true)
       setStatus("info", t("fetching"))
       try {
@@ -480,6 +654,7 @@ export default Plugin.define({
         setStatus("error", t("errFetch", { error: errorText(cause) }))
       } finally {
         setState("fetching", false)
+        restoreScroll(scroll)
       }
     }
 
@@ -489,6 +664,7 @@ export default Plugin.define({
       const baseURL = draft.baseURL.trim()
       if (!URL_PATTERN.test(baseURL)) return setStatus("error", t("errInvalidURL"))
 
+      const scroll = captureScroll()
       setState("testing", true)
       setStatus("info", t("testing"))
       try {
@@ -511,6 +687,7 @@ export default Plugin.define({
         setStatus("error", t("errTest", { error: errorText(cause) }))
       } finally {
         setState("testing", false)
+        restoreScroll(scroll)
       }
     }
 
