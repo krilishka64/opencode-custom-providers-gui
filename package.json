@@ -1,6 +1,6 @@
 {
   "name": "opencode-custom-providers-gui",
-  "version": "1.0.3a",
+  "version": "1.0.3b",
   "private": true,
   "type": "module",
   "description": "OpenCode Desktop settings tab for managing OpenAI-compatible custom providers: fetch models, pick them in bulk, and edit opencode.json safely.",

@@ -158,12 +158,8 @@ To uninstall a manually registered plugin, just remove its path from the
 
 ## Updating
 
-Version 1.0.3 adds `pnpm run update` and a quiet GitHub star link at the bottom
-of the settings tab. Version 1.0.3a ports the tab to the Psychoscript GUI API
-used by OpenCode Desktop 2.6.4 (`gui/plugin.toml` + `gui/init.ts`).
-
-`update` accepts plain and letter-suffixed versions (`1.0.3`, `1.0.3a`,
-`v1.0.3a`) and orders them `1.0.3` < `1.0.3a` < `1.0.3b` < `1.0.4`.
+`update` accepts plain and letter-suffixed versions and an optional `v` prefix;
+a letter suffix sorts after its base version and before the next patch release.
 
 `update` installs a newer release next to the current folder and switches the
 global config to it. The old folder is never overwritten or deleted, so it stays
@@ -174,10 +170,10 @@ pnpm run update
 ```
 
 - Without arguments it looks for `opencode-custom-providers-gui-*.zip` in your
-  Downloads folder (`v1.0.3`, `1.0.3` and `1.0.3a` are all accepted) and picks
-  the highest version.
+  Downloads folder (a plain version, a letter-suffixed one and a `v` prefix are
+  all accepted) and picks the highest version.
 - Pass a path to use a specific archive:
-  `pnpm run update -- "C:\path\to\opencode-custom-providers-gui-1.0.3a.zip"`.
+  `pnpm run update -- "C:\path\to\opencode-custom-providers-gui-<version>.zip"`.
 - If nothing newer is found, it exits without touching anything.
 - If OpenCode Desktop is running, it asks before closing it; `--force` skips
   the question.

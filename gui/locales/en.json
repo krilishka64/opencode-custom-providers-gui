@@ -57,6 +57,8 @@
   "statusFetched": "Found {{count}} models.",
   "statusTestOk": "Connection OK ({{status}}): {{count}} models available.",
   "statusTestEmpty": "Connection OK ({{status}}), but no models were listed.",
+  "expand": "Expand",
+  "collapse": "Collapse",
   "errInvalidName": "Enter a display name.",
   "errInvalidId": "Provider ID may only contain lowercase letters, digits, dots, dashes and underscores.",
   "errBuiltinId": "This ID belongs to a built-in provider and cannot be overwritten.",

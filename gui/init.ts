@@ -130,6 +130,20 @@ function errorText(cause: unknown): string {
 }
 
 /**
+ * The server answers `POST /api/rpc/...` with `{ output }`; `Server.RpcAsync`
+ * hands that body over as `json`. Some hosts unwrap it for the caller, so accept
+ * both shapes — otherwise every result reads as empty and every error as blank.
+ */
+function rpcResult<T>(json: unknown): T | null {
+  if (!json || typeof json !== "object") return null
+  if ("output" in json) {
+    const output = (json as { output?: unknown }).output
+    return output && typeof output === "object" ? (output as T) : null
+  }
+  return json as T
+}
+
+/**
  * Monochrome vendor logos paint with `currentColor`. An image drawn from a data
  * URL inherits no CSS, so `currentColor` would fall back to black and vanish on
  * the dark theme. Substituting a neutral grey keeps every logo readable on both.
@@ -164,6 +178,9 @@ export default plugin.defineWindow((ctx) => {
   let saving = false
   let deleting = false
   let status: Status | null = null
+  let statusExpanded = false
+  let modelsExpanded = false
+  let modelsPage = 0
   let search = ""
   let manual = ""
   let showKey = false
@@ -175,6 +192,10 @@ export default plugin.defineWindow((ctx) => {
   const keyField = ctx.CreateEditor()
   const searchField = ctx.CreateEditor()
   const manualField = ctx.CreateEditor()
+  // The API key needs a second editor: `ui.field` locks in the `secure` flag of
+  // the editor it first mounted with, so un-masking means showing another field.
+  // Appended last so the earlier editor ordinals keep their host instances.
+  const keyPlainField = ctx.CreateEditor()
 
   let lastIdInvalid = false
   let lastUrlInvalid = false
@@ -215,7 +236,10 @@ export default plugin.defineWindow((ctx) => {
     const next = text.toLowerCase().replace(/\s+/g, "-")
     if (next !== text) idField.SetText(next)
     draft.id = next
-    draft.idTouched = true
+    // Keep deriving the id from the name while it still matches the name's
+    // slug: SetText lands as its own Changed call, and a flag around it races
+    // with that delivery, so compare values instead.
+    if (next !== slugify(draft.name)) draft.idTouched = true
     syncValidation()
   })
 
@@ -225,13 +249,28 @@ export default plugin.defineWindow((ctx) => {
     syncValidation()
   })
 
+  // One value, two fields: the masked and the plain editor mirror each other,
+  // and only the equal-text guard keeps that from looping.
+  function mirrorKey(text: string): void {
+    if (keyField.Text() !== text) keyField.SetText(text)
+    if (keyPlainField.Text() !== text) keyPlainField.SetText(text)
+  }
+
   keyField.Changed.Connect((text) => {
     if (!draft) return
     draft.apiKey = text
+    if (keyPlainField.Text() !== text) keyPlainField.SetText(text)
+  })
+
+  keyPlainField.Changed.Connect((text) => {
+    if (!draft) return
+    draft.apiKey = text
+    if (keyField.Text() !== text) keyField.SetText(text)
   })
 
   searchField.Changed.Connect((text) => {
     search = text
+    modelsPage = 0
     changed.Fire()
   })
 
@@ -254,6 +293,7 @@ export default plugin.defineWindow((ctx) => {
 
   function setStatus(tone: Tone, text: string): void {
     status = { tone, text }
+    statusExpanded = false
     changed.Fire()
   }
 
@@ -278,13 +318,15 @@ export default plugin.defineWindow((ctx) => {
     }
     fetched = null
     status = null
+    modelsExpanded = false
+    modelsPage = 0
     search = ""
     manual = ""
     showKey = false
     nameField.SetText(draft.name)
     idField.SetText(draft.id)
     urlField.SetText(draft.baseURL)
-    keyField.SetText(draft.apiKey)
+    mirrorKey(draft.apiKey)
     searchField.SetText("")
     manualField.SetText("")
     lastIdInvalid = idInvalid()
@@ -296,8 +338,10 @@ export default plugin.defineWindow((ctx) => {
     try {
       const res = await Server.RpcAsync<ListResult>(RPC, "list", {})
       if (task.signal.aborted) return
-      if (!res.ok || !res.json) throw new Error(res.error || res.text || `HTTP ${res.status}`)
-      const result = res.json
+      const result = rpcResult<ListResult>(res.json)
+      if (!res.ok || !result || !Array.isArray(result.providers)) {
+        throw new Error(res.error || res.text || `HTTP ${res.status}`)
+      }
       loaded = true
       loadError = ""
       configPath = result.configPath
@@ -321,7 +365,7 @@ export default plugin.defineWindow((ctx) => {
     nameField.SetText("")
     idField.SetText("")
     urlField.SetText("")
-    keyField.SetText("")
+    mirrorKey("")
     searchField.SetText("")
     manualField.SetText("")
   }
@@ -331,6 +375,8 @@ export default plugin.defineWindow((ctx) => {
     draft = { name: "", id: "", baseURL: "", apiKey: "", models: [], idTouched: false }
     fetched = null
     status = null
+    modelsExpanded = false
+    modelsPage = 0
     search = ""
     manual = ""
     showKey = false
@@ -345,6 +391,8 @@ export default plugin.defineWindow((ctx) => {
     draft = null
     fetched = null
     status = null
+    modelsExpanded = false
+    modelsPage = 0
     search = ""
     manual = ""
     showKey = false
@@ -468,11 +516,11 @@ export default plugin.defineWindow((ctx) => {
       if (selectedId && selectedId !== id) input.previousId = selectedId
       const res = await Server.RpcAsync<SaveResult>(RPC, "save", input)
       if (task.signal.aborted) return
-      if (!res.ok || !res.json) throw new Error(res.error || res.text || `HTTP ${res.status}`)
-      const result = res.json
+      const result = rpcResult<SaveResult>(res.json)
+      if (!res.ok || !result) throw new Error(res.error || res.text || `HTTP ${res.status}`)
       if (!result.ok) {
         saving = false
-        setStatus("error", saveErrorText(result.error))
+        setStatus("error", saveErrorText(result.error || `HTTP ${res.status}`))
         return
       }
       saving = false
@@ -511,11 +559,11 @@ export default plugin.defineWindow((ctx) => {
     try {
       const res = await Server.RpcAsync<DeleteResult>(RPC, "remove", { id })
       if (task.signal.aborted) return
-      if (!res.ok || !res.json) throw new Error(res.error || res.text || `HTTP ${res.status}`)
-      const result = res.json
+      const result = rpcResult<DeleteResult>(res.json)
+      if (!res.ok || !result) throw new Error(res.error || res.text || `HTTP ${res.status}`)
       if (!result.ok) {
         deleting = false
-        setStatus("error", t("errDelete", { error: result.error }))
+        setStatus("error", t("errDelete", { error: result.error || `HTTP ${res.status}` }))
         return
       }
       selectedId = null
@@ -549,16 +597,17 @@ export default plugin.defineWindow((ctx) => {
         providerId: current.id,
       })
       if (task.signal.aborted) return
-      if (!res.ok || !res.json) throw new Error(res.error || res.text || `HTTP ${res.status}`)
-      const result = res.json
+      const result = rpcResult<FetchResult>(res.json)
+      if (!res.ok || !result) throw new Error(res.error || res.text || `HTTP ${res.status}`)
       if (!result.ok) {
         fetching = false
         if (result.error === "invalid-url") return setStatus("error", t("errInvalidURL"))
-        return setStatus("error", t("errFetch", { error: result.error }))
+        return setStatus("error", t("errFetch", { error: result.error || `HTTP ${res.status}` }))
       }
       fetching = false
       fetched = result.models ?? []
       icons = { ...icons, ...(result.icons ?? {}) }
+      modelsPage = 0
       setStatus("ok", t("statusFetched", { count: fetched.length }))
     } catch (cause) {
       if (task.signal.aborted) return
@@ -578,12 +627,12 @@ export default plugin.defineWindow((ctx) => {
     try {
       const res = await Server.RpcAsync<TestResult>(RPC, "test", { baseURL, apiKey: current.apiKey })
       if (task.signal.aborted) return
-      if (!res.ok || !res.json) throw new Error(res.error || res.text || `HTTP ${res.status}`)
-      const result = res.json
+      const result = rpcResult<TestResult>(res.json)
+      if (!res.ok || !result) throw new Error(res.error || res.text || `HTTP ${res.status}`)
       testing = false
       if (!result.ok) {
         if (result.message === "invalid-url") return setStatus("error", t("errInvalidURL"))
-        return setStatus("error", t("errTest", { error: result.message }))
+        return setStatus("error", t("errTest", { error: result.message || `HTTP ${res.status}` }))
       }
       if (result.count === 0) return setStatus("ok", t("statusTestEmpty", { status: result.status }))
       return setStatus("ok", t("statusTestOk", { status: result.status, count: result.count }))
@@ -596,26 +645,38 @@ export default plugin.defineWindow((ctx) => {
 
   function vendorIcon(model: ProviderModel): UiNode {
     const icon = icons[model.id]
-    const fallback = ui.icon("models", { size: 15, color: "text-weaker" })
+    const fallback = ui.icon("models", { size: 18, color: "text-weaker" })
     if (!icon || icon.type !== "svg" || !icon.content) {
-      return ui.box({ key: `cp-vi-${model.id}`, w: 16, h: 16, center: true }, [fallback])
+      return ui.box({ key: `cp-vi-${model.id}`, w: 20, h: 20, center: true }, [fallback])
     }
-    return ui.box({ key: `cp-vi-${model.id}`, w: 16, h: 16, center: true }, [
-      ui.image({ src: svgUrl(icon.content), w: 16, h: 16, fit: "contain", radius: 3 }, fallback),
+    return ui.box({ key: `cp-vi-${model.id}`, w: 20, h: 20, center: true }, [
+      ui.image({ src: svgUrl(icon.content), w: 20, h: 20, fit: "contain", radius: 4 }, fallback),
     ])
   }
 
   function modelRow(model: ProviderModel): UiNode {
     const checked = !!draft && draft.models.some((item) => item.id === model.id)
-    return ui.row({ key: `cp-m-${model.id}`, align: "center", gap: 8, w: "full", py: 4, px: 2 }, [
-      vendorIcon(model),
+    const label = model.name && model.name !== model.id ? model.name : model.id
+    return ui.row({ key: `cp-m-${model.id}`, align: "center", gap: 12, w: "full", py: 6, px: 2 }, [
       ui.checkbox({
         key: `cp-mc-${model.id}`,
-        text: model.id,
-        ...(model.name && model.name !== model.id ? { description: model.name } : {}),
+        text: "",
+        label,
         checked,
         onChange: () => toggleModel(model),
       }),
+      vendorIcon(model),
+      ui.col({ key: `cp-mt-${model.id}`, gap: 2, grow: 1, shrink: true }, [
+        ui.text(model.id, {
+          key: `cp-mi-${model.id}`,
+          size: 14,
+          maxLines: 1,
+          shrink: true,
+        }),
+        ...(model.name && model.name !== model.id
+          ? [ui.text(model.name, { key: `cp-mn-${model.id}`, size: 12, color: "text-weak", maxLines: 1, shrink: true })]
+          : []),
+      ]),
     ])
   }
 
@@ -711,14 +772,25 @@ export default plugin.defineWindow((ctx) => {
       ui.settingsRow(
         { key: "r-key", id: "cp-key", title: t("apiKey") },
         ui.row({ gap: 6, align: "center" }, [
-          ui.field({
-            key: "f-key",
-            editor: keyField,
-            label: t("apiKey"),
-            placeholder: t("apiKeyPlaceholder"),
-            w: 300,
-            secure: !showKey,
-          }),
+          // Two fields, one value: the masked field cannot be un-masked in
+          // place, so "Show" swaps in the plain editor.
+          showKey
+            ? ui.field({
+                key: "f-key-shown",
+                editor: keyPlainField,
+                label: t("apiKey"),
+                placeholder: t("apiKeyPlaceholder"),
+                w: 300,
+                secure: false,
+              })
+            : ui.field({
+                key: "f-key",
+                editor: keyField,
+                label: t("apiKey"),
+                placeholder: t("apiKeyPlaceholder"),
+                w: 300,
+                secure: true,
+              }),
           ui.button({
             key: "b-key",
             text: showKey ? t("hideKey") : t("showKey"),
@@ -832,31 +904,71 @@ export default plugin.defineWindow((ctx) => {
           }),
         )
       } else {
+        const pageSize = 8
+        const pages = Math.max(1, Math.ceil(visible.length / pageSize))
+        const page = Math.min(modelsPage, pages - 1)
+        const offset = Math.min(page * pageSize, Math.max(0, visible.length - pageSize))
+        const shown = modelsExpanded ? visible : visible.slice(offset, offset + pageSize)
+        const first = modelsExpanded ? 1 : offset + 1
+        const last = modelsExpanded ? visible.length : Math.min(offset + pageSize, visible.length)
         body.push(
           ui.box(
             {
-              key: "cp-list",
+              key: "cp-window",
               w: "full",
-              h: Math.min(320, Math.max(56, visible.length * 42)),
               border: "border-weak",
               radius: 8,
-              clip: 8,
+              fill: "surface-1",
+              pad: 10,
             },
-            [
-              ui.virtualList({
-                key: "cp-vlist",
-                w: "full",
-                h: "full",
-                count: visible.length,
-                estimatedRowHeight: 42,
-                version: `${visible.length}:${visibleSelected}:${search}:${selectedId ?? ""}:${current.models.length}`,
-                rowKey: (index) => visible[index]?.id ?? String(index),
-                renderRow: (index) => modelRow(visible[index]!),
-                scrollY: true,
-              }),
-            ],
+            [ui.col({ key: "cp-list", w: "full", gap: 0 }, shown.map((model) => modelRow(model)))],
           ),
         )
+        if (visible.length > 8) {
+          body.push(
+            ui.row({ key: "cp-models-more", w: "full", align: "center", justify: "between", gap: 8 }, [
+              ui.row({ key: "cp-models-pager", align: "center", gap: 4 }, [
+                ui.button({
+                  key: "cp-page-up",
+                  text: "↑",
+                  size: "small",
+                  variant: "ghost",
+                  disabled: modelsExpanded || page === 0,
+                  onPress: () => {
+                    modelsPage = Math.max(0, page - 1)
+                    changed.Fire()
+                  },
+                }),
+                ui.button({
+                  key: "cp-page-down",
+                  text: "↓",
+                  size: "small",
+                  variant: "ghost",
+                  disabled: modelsExpanded || page >= pages - 1,
+                  onPress: () => {
+                    modelsPage = Math.min(pages - 1, page + 1)
+                    changed.Fire()
+                  },
+                }),
+                ui.text(`${first}–${last} / ${visible.length}`, {
+                  key: "cp-page-label",
+                  size: 11,
+                  color: "text-weak",
+                }),
+              ]),
+              ui.button({
+                key: "cp-models-toggle",
+                text: t(modelsExpanded ? "collapse" : "expand"),
+                size: "small",
+                variant: "ghost",
+                onPress: () => {
+                  modelsExpanded = !modelsExpanded
+                  changed.Fire()
+                },
+              }),
+            ]),
+          )
+        }
       }
     }
 
@@ -919,48 +1031,92 @@ export default plugin.defineWindow((ctx) => {
     return ui.row({ key: "cp-actions", gap: 8, align: "center", wrap: true, w: "full" }, nodes)
   }
 
+  // No view.Memo here: a ui.field inside a memoized subtree cannot take focus
+  // (verified on Desktop 2.6.4), which left every input in this page dead.
+  // A plain render keeps the editors live and still costs one script call.
   function renderPage(view: View): UiNode {
-    return view.Memo("cp-page", changed.Version(), () => {
-      const nodes: (UiNode | null)[] = [providersSection(view)]
+    const nodes: (UiNode | null)[] = [providersSection(view)]
 
-      if (!draft) {
-        nodes.push(ui.text(t("unsaved"), { key: "cp-unsaved", size: 12, color: "text-weak" }))
-      } else {
-        nodes.push(...editorSections())
-      }
+    if (!draft) {
+      nodes.push(ui.text(t("unsaved"), { key: "cp-unsaved", size: 12, color: "text-weak" }))
+    } else {
+      nodes.push(...editorSections())
+    }
 
-      if (status) {
-        nodes.push(
-          ui.pill({
-            key: "cp-status",
-            text: status.text,
-            tone: status.tone === "ok" ? "success" : status.tone === "error" ? "danger" : "accent",
-          }),
-        )
-      }
-
-      if (configPath) {
-        nodes.push(
-          ui.text(t("configPath", { path: configPath }), { key: "cp-config", size: 11, color: "text-weaker" }),
-        )
-      }
-
-      // A row keeps the button at its own content width: clicking empty space
-      // to the right of the text must not open the repository.
-      nodes.push(
-        ui.row({ key: "cp-star-row", w: "full", align: "center" }, [
+    if (status) {
+      const long = status.text.length > 220 || status.text.includes("\n")
+      const color =
+        status.tone === "ok" ? "status-success" : status.tone === "error" ? "status-danger" : "status-info"
+      const fill =
+        status.tone === "ok"
+          ? "status-success-bg"
+          : status.tone === "error"
+            ? "status-danger-bg"
+            : "status-info-bg"
+      const statusChildren: UiNode[] = [
+        ui.text(status.text, {
+          key: "cp-status-text",
+          size: 12,
+          color,
+          wrap: true,
+          selectable: true,
+          ...(long && !statusExpanded ? { maxLines: 3 } : {}),
+        }),
+      ]
+      if (long) {
+        statusChildren.push(
           ui.button({
-            key: "cp-star",
-            text: `★ ${t("starCta")}`,
-            variant: "ghost",
+            key: "cp-status-toggle",
+            text: t(statusExpanded ? "collapse" : "expand"),
             size: "small",
-            onPress: () => System.OpenExternal(REPO_URL),
+            variant: "ghost",
+            onPress: () => {
+              statusExpanded = !statusExpanded
+              changed.Fire()
+            },
           }),
+        )
+      }
+      nodes.push(
+        ui.box({ key: "cp-status", w: "full", fill, radius: 8, pad: 10 }, [
+          ui.col({ key: "cp-status-body", w: "full", gap: 6 }, statusChildren),
         ]),
       )
+    }
 
-      return ui.col({ gap: 14, w: "full", pb: 24 }, nodes)
-    })!
+    if (configPath) {
+      nodes.push(
+        ui.text(t("configPath", { path: configPath }), { key: "cp-config", size: 11, color: "text-weaker" }),
+      )
+    }
+
+    // A row keeps the link at its own content width: clicking empty space
+    // to the right of the text must not open the repository.
+    // A quiet text link, not a button: the call to star is a hint, so it sits
+    // at hint size and color and only brightens under the pointer.
+    nodes.push(
+      ui.row({ key: "cp-star-row", w: "full", align: "center" }, [
+        ui.box(
+          {
+            key: "cp-star",
+            role: "button",
+            label: t("starCta"),
+            cursor: "pointer",
+            hoverGroup: true,
+            onPress: () => System.OpenExternal(REPO_URL),
+          },
+          [
+            ui.text(`★ ${t("starCta")}`, {
+              size: 13,
+              color: "text-weaker",
+              hoverGroupColor: "text-weak",
+            }),
+          ],
+        ),
+      ]),
+    )
+
+    return ui.col({ gap: 14, w: "full", pb: 24 }, nodes)
   }
 
   page = ctx.AddSettingsPage({
