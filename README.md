@@ -154,6 +154,37 @@ OpenCode Desktop afterwards — the project folder can then be deleted by hand.
 To uninstall a manually registered plugin, just remove its path from the
 `"plugins"` array yourself.
 
+## Updating
+
+Version 1.0.3 adds `pnpm run update` and a quiet GitHub star link at the bottom
+of the settings tab.
+
+`update` installs a newer release next to the current folder and switches the
+global config to it. The old folder is never overwritten or deleted, so it stays
+as a rollback copy.
+
+```sh
+pnpm run update
+```
+
+- Without arguments it looks for `opencode-custom-providers-gui-*.zip` in your
+  Downloads folder (`v1.0.3` and `1.0.3` are both accepted) and picks the
+  highest version.
+- Pass a path to use a specific archive:
+  `pnpm run update -- "C:\path\to\opencode-custom-providers-gui-1.0.3.zip"`.
+- If nothing newer is found, it exits without touching anything.
+- If OpenCode Desktop is running, it asks before closing it; `--force` skips
+  the question.
+- The archive is unpacked into `opencode-custom-providers-gui-<version>` next to
+  the current folder, the vendor icon cache is copied over, and
+  `pnpm install`, `pnpm run typecheck` and `pnpm run build` run there. Only when
+  all three pass does the script rewrite the plugin path in the global config,
+  removing any older `opencode-custom-providers-gui*` entry so no duplicate is
+  left behind. A `.bak` copy of the config is written first.
+
+After a successful update, restart OpenCode Desktop. The previous folder can be
+deleted by hand once the new version runs.
+
 ## How it works
 
 The settings tab never touches the filesystem or the network. It talks to the

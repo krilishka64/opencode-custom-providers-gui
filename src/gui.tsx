@@ -296,6 +296,8 @@ function VendorIcon(props: {
   )
 }
 
+const REPO_URL = "https://github.com/krilishka64/opencode-custom-providers-gui"
+
 const styles = `
 .cp-input { width: min(420px, 46vw); }
 .cp-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
@@ -328,6 +330,8 @@ const styles = `
 .cp-status { margin: 8px 0 0; font-size: 12px; padding: 8px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); }
 .cp-status.is-ok { border-color: color-mix(in srgb, #3fa34d 45%, transparent); background: color-mix(in srgb, #3fa34d 10%, transparent); }
 .cp-status.is-error { border-color: color-mix(in srgb, #d04545 45%, transparent); background: color-mix(in srgb, #d04545 10%, transparent); }
+.cp-star { display: inline-flex; align-self: flex-start; width: fit-content; margin: 4px 0 0; padding: 6px 0; font-size: 12px; color: inherit; opacity: .55; text-decoration: none; }
+.cp-star:hover { opacity: .9; text-decoration: underline; }
 `
 
 export default Plugin.define({
@@ -988,6 +992,19 @@ export default Plugin.define({
           <Show when={state.configPath}>
             <p class="cp-config">{t("configPath", { path: state.configPath })}</p>
           </Show>
+
+          <a
+            class="cp-star"
+            href={REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              event.preventDefault()
+              ctx.system.openExternal(REPO_URL)
+            }}
+          >
+            ★ {t("starCta")}
+          </a>
         </ctx.ui.SettingsLayout>
       )
     }

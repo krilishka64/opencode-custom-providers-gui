@@ -80,6 +80,7 @@ export const messages: Record<Lang, Record<string, string>> = {
     errFetch: "Could not fetch models: {{error}}",
     errTest: "Connection failed: {{error}}",
     errConfig: "Could not read the OpenCode config: {{error}}",
+    starCta: "Enjoying this plugin? Star it on GitHub to support future updates",
   },
   ru: {
     title: "Свои провайдеры",
@@ -151,6 +152,7 @@ export const messages: Record<Lang, Record<string, string>> = {
     errFetch: "Не удалось загрузить модели: {{error}}",
     errTest: "Ошибка подключения: {{error}}",
     errConfig: "Не удалось прочитать конфиг OpenCode: {{error}}",
+    starCta: "Нравится плагин? Поддержите звездой на GitHub — это помогает выпускать обновления",
   },
 }
 
