@@ -55,12 +55,10 @@ Managing selected models and saving or deleting a provider configuration.
   models.dev index maps model families to their lab (`nemotron` → `nvidia`),
   and a small built-in map covers the first offline run. `-color` and `-text`
   variants are never requested. Logos are cached locally in
-  `assets/vendor-icons` and drawn as CSS masks, so every icon stays grey and
-  follows the light, dark or custom OpenCode theme. Vendors without a logo get
-  a neutral outline.
-- **RU/EN localization.** The UI language follows the OpenCode interface locale,
-  then the `locale` field of your config, then the browser language, then
-  English.
+  `assets/vendor-icons` and drawn as small tinted images next to each model.
+  Vendors without a logo get the built-in models icon.
+- **RU/EN localization.** The UI language follows the OpenCode interface
+  language; the copy ships as `gui/locales/en.json` and `gui/locales/ru.json`.
 - **Safe `opencode.json` editing.** The global config is parsed as JSONC and
   edited with `jsonc-parser`, so comments, formatting and keys this plugin does
   not know about are preserved. A `.bak` copy of the previous file is written
@@ -68,7 +66,8 @@ Managing selected models and saving or deleting a provider configuration.
 
 ## Requirements
 
-- [OpenCode Desktop](https://opencode.ai) with `@opencode/plugin` `2.5.1` or newer.
+- [OpenCode Desktop](https://opencode.ai) `2.6.4` or newer (the Psychoscript GUI
+  plugin API, `@opencode/plugin` `2.6.4`).
 - Node.js 20+ and [pnpm](https://pnpm.io) (or `npm` / `bun`).
 
 ## Installation
@@ -82,8 +81,8 @@ cd opencode-custom-providers-gui
 
 ### Option 1: Automatic setup (Recommended)
 
-Install dependencies, then let the setup script build the plugin and register
-it in your OpenCode config:
+Install dependencies, then let the setup script build the server half and
+register the plugin folder in your OpenCode config:
 
 ```sh
 bun install
@@ -98,7 +97,8 @@ pnpm install
 pnpm run setup
 ```
 
-`setup` checks `dist/`, builds it when it is missing, and adds the absolute path
+`setup` checks for `dist/index.js` and the `gui/` half, builds the server when
+it is missing, and adds the absolute path
 of this folder to the `"plugins"` array of your global config
 (`$OPENCODE_CONFIG`, else `$XDG_CONFIG_HOME/opencode/opencode.jsonc`, else
 `~/.config/opencode/opencode.json`). The file is edited as JSONC, so existing
@@ -109,7 +109,7 @@ Then restart OpenCode Desktop and open **Settings → Custom Providers**.
 
 ### Option 2: Manual configuration
 
-Build the plugin:
+Build the server half:
 
 ```sh
 bun run build
@@ -117,8 +117,10 @@ bun run build
 # or: pnpm run build
 ```
 
-The build writes `dist/index.js` (the server part) and
-`dist/gui-experimental.cjs` (the settings tab).
+The build writes `dist/index.js` (the server part, which also owns the config
+file and HTTP requests). The settings tab is plain Psychoscript in `gui/`
+(`plugin.toml`, `init.ts` and `locales/`) and is loaded as-is, with no build
+step.
 
 Then add the absolute path of this folder to the `"plugins"` array in your
 global config at `~/.config/opencode/opencode.json`
@@ -157,7 +159,11 @@ To uninstall a manually registered plugin, just remove its path from the
 ## Updating
 
 Version 1.0.3 adds `pnpm run update` and a quiet GitHub star link at the bottom
-of the settings tab.
+of the settings tab. Version 1.0.3a ports the tab to the Psychoscript GUI API
+used by OpenCode Desktop 2.6.4 (`gui/plugin.toml` + `gui/init.ts`).
+
+`update` accepts plain and letter-suffixed versions (`1.0.3`, `1.0.3a`,
+`v1.0.3a`) and orders them `1.0.3` < `1.0.3a` < `1.0.3b` < `1.0.4`.
 
 `update` installs a newer release next to the current folder and switches the
 global config to it. The old folder is never overwritten or deleted, so it stays
@@ -168,10 +174,10 @@ pnpm run update
 ```
 
 - Without arguments it looks for `opencode-custom-providers-gui-*.zip` in your
-  Downloads folder (`v1.0.3` and `1.0.3` are both accepted) and picks the
-  highest version.
+  Downloads folder (`v1.0.3`, `1.0.3` and `1.0.3a` are all accepted) and picks
+  the highest version.
 - Pass a path to use a specific archive:
-  `pnpm run update -- "C:\path\to\opencode-custom-providers-gui-1.0.3.zip"`.
+  `pnpm run update -- "C:\path\to\opencode-custom-providers-gui-1.0.3a.zip"`.
 - If nothing newer is found, it exits without touching anything.
 - If OpenCode Desktop is running, it asks before closing it; `--force` skips
   the question.
@@ -187,20 +193,22 @@ deleted by hand once the new version runs.
 
 ## How it works
 
-The settings tab never touches the filesystem or the network. It talks to the
-desktop app's main process over an Effect-based IPC contract
-(`src/contract.ts`), and the main process owns the config file and every HTTP
+The settings tab never touches the filesystem or the network. It is declarative
+Psychoscript in `gui/init.ts`, loaded by the desktop app from `gui/plugin.toml`,
+and it calls the server half over the `custom-providers` RPC contract
+(`src/contract.ts`). The server half owns the config file and every HTTP
 request:
 
 | File | Role |
 | --- | --- |
-| `src/gui.tsx` | Settings tab, forms, model picker, vendor icons |
-| `src/contract.ts` | IPC schemas between the window and the main process |
+| `gui/plugin.toml` | Psychoscript plugin manifest (id, version, entry, capabilities) |
+| `gui/init.ts` | Settings tab, forms, model picker, vendor icons |
+| `gui/locales/en.json`, `gui/locales/ru.json` | EN/RU copy, loaded by the host `I18n` service |
+| `src/contract.ts` | RPC schemas shared by the window and the server half |
 | `src/config.ts` | `opencode.json` reading/editing, model fetching, connection test |
 | `src/icons.ts` | Monochrome SVG download, cache versioning and resolution |
 | `src/vendors.ts` | Model → vendor slug mapping |
-| `src/i18n.ts` | EN/RU copy |
-| `src/index.ts` | Server part that registers the plugin id |
+| `src/index.ts` | Server part: registers the plugin id and the RPC handlers |
 
 Provider entries are written as `provider.<id>` with
 `npm: "@ai-sdk/openai-compatible"`, `options.baseURL`, `options.apiKey` and a
@@ -209,14 +217,14 @@ Provider entries are written as `provider.<id>` with
 ## Development
 
 ```sh
-pnpm run typecheck   # tsc --noEmit
-pnpm run build       # server + GUI bundle
-pnpm run watch       # rebuild the GUI bundle on change
+pnpm run typecheck   # server tsc --noEmit + gui/init.ts typecheck
+pnpm run build       # compile the server half to dist/
 ```
 
-The GUI bundle is produced by the Vite preset
-`@opencode/plugin/gui/vite`, which keeps `solid-js`, `@opencode/plugin/gui` and
-Node built-ins external and inlines everything else.
+The window half in `gui/` has no build step: the app transpiles and loads
+`gui/plugin.toml` + `gui/init.ts` directly. In development,
+`opencode-desktop.exe --plugin-dir <this folder> --plugin-hot` runs this folder
+and reloads the plugin when a file is saved.
 
 Downloaded logos and the two metadata caches (`manifest.json` for the Lobe slug
 list, `models-index.json` for models.dev) land in `assets/vendor-icons/` and are
@@ -226,11 +234,12 @@ also clears it automatically whenever `CACHE_VERSION` changes.
 ## Project layout
 
 ```
-src/          plugin sources
-scripts/      setup.mjs and remove.mjs
+gui/          window half: plugin.toml, init.ts, locales/*.json (no build)
+src/          server half: RPC contract, config editing, icons
+scripts/      setup.mjs, remove.mjs and update.mjs
 assets/       vendor icon cache (git-ignored, except .gitkeep)
 docs/         screenshots
-dist/         build output (git-ignored)
+dist/         compiled server half (git-ignored)
 ```
 
 ## License

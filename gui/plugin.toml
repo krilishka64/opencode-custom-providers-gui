@@ -1,0 +1,10 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "custom-providers"
+name = "Custom Providers"
+version = "1.0.3-a"
+contract = "1.22"
+entry = "init.ts"
+description = "Manage OpenAI-compatible providers from Settings."
+homepage = "https://github.com/krilishka64/opencode-custom-providers-gui"
+license = "MIT"
+capabilities = ["server-rpc"]

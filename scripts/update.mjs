@@ -21,27 +21,41 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, "..")
 const BASE_CONFIG = `${JSON.stringify({ $schema: "https://opencode.ai/config.json" }, null, 2)}\n`
 
-const ARCHIVE_NAME = /^opencode-custom-providers-gui-v?(\d+)\.(\d+)\.(\d+)(?:[-.][\w.-]+)?\.zip$/i
+// A version is `major.minor.patch` plus an optional suffix, either attached
+// (`1.0.3a`) or dash-separated (`1.0.3-beta.1`). The bare `.zip` extension is
+// never taken for a suffix.
+const VERSION_SOURCE = String.raw`v?(\d+)\.(\d+)\.(\d+)(?:([a-z][0-9a-z]*)|-([0-9a-z]+(?:[.-][0-9a-z]+)*))?`
+const ARCHIVE_NAME = new RegExp(`^opencode-custom-providers-gui-${VERSION_SOURCE}\\.zip$`, "i")
+const VERSION_PATTERN = new RegExp(VERSION_SOURCE, "i")
 const PLUGIN_FOLDER = /^opencode-custom-providers-gui/i
 
 const args = process.argv.slice(2)
 const force = args.includes("--force")
 const explicitArchive = args.find((value) => !value.startsWith("--")) ?? null
 
-function parseVersion(value) {
-  const match = /v?(\d+)\.(\d+)\.(\d+)/i.exec(value)
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null
+export function parseVersion(value) {
+  // Strip the archive extension first so a dash suffix cannot swallow it.
+  const match = VERSION_PATTERN.exec(value.replace(/\.zip$/i, ""))
+  if (!match) return null
+  // Keep the dash of a dash-separated suffix so formatting round-trips it.
+  const suffix = match[4] ? match[4].toLowerCase() : match[5] ? `-${match[5].toLowerCase()}` : ""
+  return { core: [Number(match[1]), Number(match[2]), Number(match[3])], suffix }
 }
 
-function formatVersion(version) {
-  return version.join(".")
+export function formatVersion(version) {
+  return `${version.core.join(".")}${version.suffix}`
 }
 
-function compareVersions(left, right) {
+/**
+ * A suffix builds on the plain release (`1.0.3` < `1.0.3a` < `1.0.3b`), and
+ * the next patch wins over any suffix (`1.0.3b` < `1.0.4`).
+ */
+export function compareVersions(left, right) {
   for (let index = 0; index < 3; index += 1) {
-    if (left[index] !== right[index]) return left[index] - right[index]
+    if (left.core[index] !== right.core[index]) return left.core[index] - right.core[index]
   }
-  return 0
+  if (left.suffix === right.suffix) return 0
+  return left.suffix < right.suffix ? -1 : 1
 }
 
 function currentVersion() {
@@ -78,7 +92,7 @@ function pickArchive() {
     }
     const version = parseVersion(path.basename(file))
     if (!version) {
-      return { error: `Cannot read a version from ${path.basename(file)}`, hint: "Rename it like opencode-custom-providers-gui-1.0.3.zip." }
+      return { error: `Cannot read a version from ${path.basename(file)}`, hint: "Rename it like opencode-custom-providers-gui-1.0.3a.zip." }
     }
     return { file, version }
   }
@@ -325,12 +339,21 @@ async function main() {
   console.log("")
 }
 
-try {
-  await main()
-} catch (cause) {
-  console.error("")
-  console.error(`✗ Update failed: ${cause instanceof Error ? cause.message : String(cause)}`)
-  console.error("  The global config was not changed.")
-  console.error("")
-  process.exitCode = 1
+function invokedDirectly() {
+  if (typeof process.argv[1] !== "string") return false
+  const run = path.resolve(process.argv[1])
+  const self = path.resolve(fileURLToPath(import.meta.url))
+  return process.platform === "win32" ? run.toLowerCase() === self.toLowerCase() : run === self
+}
+
+if (invokedDirectly()) {
+  try {
+    await main()
+  } catch (cause) {
+    console.error("")
+    console.error(`✗ Update failed: ${cause instanceof Error ? cause.message : String(cause)}`)
+    console.error("  The global config was not changed.")
+    console.error("")
+    process.exitCode = 1
+  }
 }

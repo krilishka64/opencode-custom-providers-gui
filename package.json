@@ -1,6 +1,6 @@
 {
   "name": "opencode-custom-providers-gui",
-  "version": "1.0.3",
+  "version": "1.0.3a",
   "private": true,
   "type": "module",
   "description": "OpenCode Desktop settings tab for managing OpenAI-compatible custom providers: fetch models, pick them in bulk, and edit opencode.json safely.",
@@ -9,36 +9,31 @@
     "opencode",
     "opencode-plugin",
     "ai",
-    "openai-compatible",
-    "solidjs"
+    "openai-compatible"
   ],
   "exports": {
     ".": "./dist/index.js",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./rpc": "./dist/contract.js",
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "files": [
-    "dist"
+    "dist",
+    "gui"
   ],
   "scripts": {
-    "build": "pnpm run build:server && pnpm run build:gui",
+    "build": "pnpm run build:server",
     "build:server": "tsc -p tsconfig.server.json",
-    "build:gui": "vite build",
-    "typecheck": "tsc --noEmit",
-    "watch": "vite build --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.server.json && tsc -p gui/tsconfig.json",
     "setup": "node scripts/setup.mjs",
     "remove": "node scripts/remove.mjs",
     "update": "node scripts/update.mjs"
   },
   "dependencies": {
-    "@opencode/plugin": "2.5.1",
+    "@opencode/plugin": "2.6.4",
     "jsonc-parser": "^3.3.1"
   },
   "devDependencies": {
     "@types/node": "24.12.2",
-    "effect": "4.1.0",
-    "solid-js": "1.9.17",
-    "typescript": "5.9.3",
-    "vite": "7.3.7",
-    "vite-plugin-solid": "2.11.10"
+    "typescript": "5.9.3"
   }
 }

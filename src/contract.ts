@@ -1,5 +1,4 @@
-import { Schema } from "effect"
-import { Ipc } from "@opencode/plugin/gui"
+import { Rpc } from "@opencode/plugin/rpc"
 
 export interface ProviderModel {
   readonly id: string
@@ -9,9 +8,8 @@ export interface ProviderModel {
 }
 
 /**
- * A monochrome SVG logo. The window never renders it as an image: the markup is
- * used as a CSS mask so only `currentColor` shows through and the icon follows
- * the active theme.
+ * A monochrome SVG logo. The window renders it as an image, so the drawing
+ * follows the theme only as far as the source allows.
  */
 export type VendorIconSource = { readonly type: "svg"; readonly content: string }
 
@@ -57,79 +55,167 @@ export interface FetchResult {
   readonly icons: Readonly<Record<string, VendorIconSource>>
 }
 
-const Model = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  ownedBy: Schema.optional(Schema.String),
-})
+/** An object with no keys, for the methods that take or return nothing else. */
+const EMPTY = {
+  type: "object",
+  properties: {},
+  required: [],
+  additionalProperties: false,
+} as const
 
-const IconSource = Schema.Struct({ type: Schema.Literal("svg"), content: Schema.String })
+const MODEL = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    name: { type: "string" },
+    ownedBy: { type: "string" },
+  },
+  required: ["id", "name"],
+  additionalProperties: false,
+} as const
 
-const Provider = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  baseURL: Schema.String,
-  apiKey: Schema.String,
-  models: Schema.Array(Model),
-})
+const MODELS = {
+  type: "array",
+  items: MODEL,
+} as const
 
-const ListOutput = Schema.Struct({
-  configPath: Schema.String,
-  locale: Schema.String,
-  builtins: Schema.Array(Schema.String),
-  providers: Schema.Array(Provider),
-  icons: Schema.Record(Schema.String, IconSource),
-})
+const ICONS = {
+  type: "object",
+  additionalProperties: {
+    type: "object",
+    properties: {
+      type: { type: "string" },
+      content: { type: "string" },
+    },
+    required: ["type", "content"],
+    additionalProperties: false,
+  },
+} as const
 
-const SaveOutput = Schema.Struct({
-  ok: Schema.Boolean,
-  configPath: Schema.String,
-  error: Schema.String,
-})
+const PROVIDER = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    name: { type: "string" },
+    baseURL: { type: "string" },
+    apiKey: { type: "string" },
+    models: MODELS,
+  },
+  required: ["id", "name", "baseURL", "apiKey", "models"],
+  additionalProperties: false,
+} as const
 
-const DeleteOutput = Schema.Struct({
-  ok: Schema.Boolean,
-  error: Schema.String,
-})
-
-const TestOutput = Schema.Struct({
-  ok: Schema.Boolean,
-  status: Schema.Number,
-  count: Schema.Number,
-  message: Schema.String,
-})
-
-const FetchOutput = Schema.Struct({
-  ok: Schema.Boolean,
-  url: Schema.String,
-  error: Schema.String,
-  models: Schema.Array(Model),
-  icons: Schema.Record(Schema.String, IconSource),
-})
+const PROVIDERS = {
+  type: "array",
+  items: PROVIDER,
+} as const
 
 /**
- * The bridge between the settings page (a window) and the main process, which
- * owns the filesystem and the network.
- *
- * The id is prefixed with the plugin id, as `ctx.provide`/`ctx.main` require.
+ * The methods the desktop window calls. They run in the OpenCode server, which
+ * owns the filesystem and the network; the window only draws the result.
  */
-export const CustomProviders = Ipc.define({
-  id: "custom-providers.rpc",
+export const CustomProviders = Rpc.define({
+  id: "custom-providers",
   methods: {
-    list: { output: ListOutput },
-    save: {
-      input: Schema.Struct({ provider: Provider, previousId: Schema.optional(Schema.String) }),
-      output: SaveOutput,
+    list: {
+      input: EMPTY,
+      output: {
+        type: "object",
+        properties: {
+          configPath: { type: "string" },
+          locale: { type: "string" },
+          builtins: { type: "array", items: { type: "string" } },
+          providers: PROVIDERS,
+          icons: ICONS,
+        },
+        required: ["configPath", "locale", "builtins", "providers", "icons"],
+        additionalProperties: false,
+      },
     },
-    remove: { input: Schema.Struct({ id: Schema.String }), output: DeleteOutput },
-    test: { input: Schema.Struct({ baseURL: Schema.String, apiKey: Schema.String }), output: TestOutput },
+    save: {
+      input: {
+        type: "object",
+        properties: {
+          provider: PROVIDER,
+          previousId: { type: "string" },
+        },
+        required: ["provider"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          configPath: { type: "string" },
+          error: { type: "string" },
+        },
+        required: ["ok", "configPath", "error"],
+        additionalProperties: false,
+      },
+    },
+    remove: {
+      input: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          error: { type: "string" },
+        },
+        required: ["ok", "error"],
+        additionalProperties: false,
+      },
+    },
+    test: {
+      input: {
+        type: "object",
+        properties: {
+          baseURL: { type: "string" },
+          apiKey: { type: "string" },
+        },
+        required: ["baseURL", "apiKey"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          status: { type: "number" },
+          count: { type: "number" },
+          message: { type: "string" },
+        },
+        required: ["ok", "status", "count", "message"],
+        additionalProperties: false,
+      },
+    },
     fetchModels: {
-      input: Schema.Struct({
-        baseURL: Schema.String,
-        apiKey: Schema.String,
-        providerId: Schema.optional(Schema.String),
-      }),
-      output: FetchOutput,
+      input: {
+        type: "object",
+        properties: {
+          baseURL: { type: "string" },
+          apiKey: { type: "string" },
+          providerId: { type: "string" },
+        },
+        required: ["baseURL", "apiKey"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          url: { type: "string" },
+          error: { type: "string" },
+          models: MODELS,
+          icons: ICONS,
+        },
+        required: ["ok", "url", "error", "models", "icons"],
+        additionalProperties: false,
+      },
     },
   },
+  events: {},
 })

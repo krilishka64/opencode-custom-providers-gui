@@ -10,7 +10,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser"
-import { cachedIcons, ensureIcons } from "./icons"
+import { cachedIcons, ensureIcons } from "./icons.js"
 import type {
   DeleteResult,
   FetchResult,
@@ -19,7 +19,7 @@ import type {
   ProviderModel,
   SaveResult,
   TestResult,
-} from "./contract"
+} from "./contract.js"
 
 /**
  * Provider ids OpenCode ships or resolves itself. A custom provider must never

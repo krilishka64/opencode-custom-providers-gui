@@ -34,7 +34,13 @@ function globalConfigPath() {
 }
 
 function isBuilt() {
-  return ["index.js", "gui-experimental.cjs"].every((file) => fs.existsSync(path.join(ROOT, "dist", file)))
+  // The server half is compiled to dist/index.js. The window half is plain
+  // Psychoscript loaded from gui/ and needs no build step.
+  return (
+    fs.existsSync(path.join(ROOT, "dist", "index.js")) &&
+    fs.existsSync(path.join(ROOT, "gui", "plugin.toml")) &&
+    fs.existsSync(path.join(ROOT, "gui", "init.ts"))
+  )
 }
 
 function packageManager() {
@@ -51,7 +57,7 @@ function build() {
   const command = manager === "yarn" ? "yarn build" : `${manager} run build`
   console.log(`→ dist/ is missing, building with: ${command}`)
   execSync(command, { cwd: ROOT, stdio: "inherit" })
-  if (!isBuilt()) throw new Error("build finished but dist/index.js or dist/gui-experimental.cjs is missing")
+  if (!isBuilt()) throw new Error("build finished but dist/index.js or gui/plugin.toml is missing")
 }
 
 function readConfig(file) {

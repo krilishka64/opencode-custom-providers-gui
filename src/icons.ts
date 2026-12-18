@@ -17,7 +17,7 @@
  */
 import fs from "node:fs"
 import path from "node:path"
-import type { VendorIconSource } from "./contract"
+import type { VendorIconSource } from "./contract.js"
 import {
   FALLBACK_SLUGS,
   fallbackSlug,
@@ -26,7 +26,7 @@ import {
   tokenize,
   versionStem,
   type VendorModel,
-} from "./vendors"
+} from "./vendors.js"
 
 const ICON_TIMEOUT_MS = 3_000
 const META_TIMEOUT_MS = 5_000
