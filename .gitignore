@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Compiled server half
+dist/
+
+# Runtime vendor icon cache: manifest.json, models-index.json and the SVGs are
+# downloaded on first use and rebuilt whenever CACHE_VERSION changes.
+assets/vendor-icons/
+
+# Local config backups and logs
+*.bak
+*.log
+
+# OS clutter
+Thumbs.db
+.DS_Store
