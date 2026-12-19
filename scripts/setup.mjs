@@ -4,13 +4,16 @@
  *
  * The config is JSONC, so it is edited with `jsonc-parser`: only the `plugins`
  * array changes, and comments, formatting and unrelated settings survive.
+ *
+ * A release archive ships `dist/`, so setup needs the runtime dependencies
+ * alone: it installs them when they are missing and builds the server half only
+ * when `dist/` is absent (a source checkout).
  */
 import { execSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { applyEdits, modify, parse, printParseErrorCode } from "jsonc-parser"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, "..")
@@ -60,17 +63,49 @@ function build() {
   if (!isBuilt()) throw new Error("build finished but dist/index.js or gui/plugin.toml is missing")
 }
 
+/** The packages the server half imports at runtime. */
+function dependencies() {
+  const file = path.join(ROOT, "package.json")
+  const data = JSON.parse(fs.readFileSync(file, "utf8"))
+  return Object.keys(data.dependencies ?? {})
+}
+
+function missingDependencies() {
+  return dependencies().filter(
+    (name) => !fs.existsSync(path.join(ROOT, "node_modules", ...name.split("/"), "package.json")),
+  )
+}
+
+/**
+ * Installs what the plugin needs. `prod` skips the compiler and the type
+ * packages, which is all a release archive wants; a source checkout needs the
+ * full set because it has to be built.
+ */
+function install(prod) {
+  const manager = packageManager()
+  const args =
+    manager === "pnpm"
+      ? ["install", ...(prod ? ["--prod"] : [])]
+      : manager === "npm"
+        ? ["install", ...(prod ? ["--omit=dev"] : [])]
+        : ["install", ...(prod ? ["--production"] : [])]
+  console.log(`→ Installing ${prod ? "runtime " : ""}dependencies: ${manager} ${args.join(" ")}`)
+  execSync([manager, ...args].join(" "), { cwd: ROOT, stdio: "inherit" })
+  const missing = missingDependencies()
+  if (missing.length > 0) throw new Error(`dependencies are still missing: ${missing.join(", ")}`)
+}
+
 function readConfig(file) {
   if (!fs.existsSync(file)) return { text: BASE_CONFIG, exists: false }
   return { text: fs.readFileSync(file, "utf8"), exists: true }
 }
 
-function parseConfig(text, file) {
+function parseConfig(jsonc, text, file) {
   const errors = []
-  const data = parse(text, errors, { allowTrailingComma: true, disallowComments: false })
+  const data = jsonc.parse(text, errors, { allowTrailingComma: true, disallowComments: false })
   if (errors.length > 0) {
     const first = errors[0]
-    throw new Error(`cannot parse ${file}: ${printParseErrorCode(first.error)} at offset ${first.offset}`)
+    throw new Error(`cannot parse ${file}: ${jsonc.printParseErrorCode(first.error)} at offset ${first.offset}`)
   }
   return data
 }
@@ -84,10 +119,14 @@ function samePath(left, right) {
   return normalise(left) === normalise(right)
 }
 
-function main() {
+async function main() {
+  // Loaded after the install step: a fresh archive has no node_modules yet, and
+  // this script is the thing that creates them.
+  const jsonc = await import("jsonc-parser")
+
   const file = globalConfigPath()
   const doc = readConfig(file)
-  const data = parseConfig(doc.text, file)
+  const data = parseConfig(jsonc, doc.text, file)
 
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
     throw new Error(`${file} does not contain a JSON object`)
@@ -106,12 +145,12 @@ function main() {
     const eol = doc.text.includes("\r\n") ? "\r\n" : "\n"
     const formattingOptions = { insertSpaces: true, tabSize: 2, eol }
     const edits = Array.isArray(plugins)
-      ? modify(doc.text, ["plugins", -1], PLUGIN_PATH, {
+      ? jsonc.modify(doc.text, ["plugins", -1], PLUGIN_PATH, {
           formattingOptions,
           isArrayInsertion: true,
         })
-      : modify(doc.text, ["plugins"], [PLUGIN_PATH], { formattingOptions })
-    next = applyEdits(doc.text, edits)
+      : jsonc.modify(doc.text, ["plugins"], [PLUGIN_PATH], { formattingOptions })
+    next = jsonc.applyEdits(doc.text, edits)
 
     fs.mkdirSync(path.dirname(file), { recursive: true })
     if (doc.exists) fs.copyFileSync(file, `${file}.bak`)
@@ -131,8 +170,14 @@ function main() {
 }
 
 try {
-  if (!isBuilt()) build()
-  main()
+  if (!isBuilt()) {
+    // A source checkout has no dist/: the full toolchain is needed to build it.
+    if (missingDependencies().length > 0) install(false)
+    build()
+  } else if (missingDependencies().length > 0) {
+    install(true)
+  }
+  await main()
 } catch (cause) {
   console.error("")
   console.error(`✗ Setup failed: ${cause instanceof Error ? cause.message : String(cause)}`)

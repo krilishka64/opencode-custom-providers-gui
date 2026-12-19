@@ -1,6 +1,6 @@
 {
   "name": "opencode-custom-providers-gui",
-  "version": "1.0.3c",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "OpenCode Desktop settings tab for managing OpenAI-compatible custom providers: fetch models, pick them in bulk, and edit opencode.json safely.",
@@ -26,13 +26,14 @@
     "typecheck": "tsc --noEmit -p tsconfig.server.json && tsc -p gui/tsconfig.json",
     "setup": "node scripts/setup.mjs",
     "remove": "node scripts/remove.mjs",
-    "update": "node scripts/update.mjs"
+    "update": "node scripts/update.mjs",
+    "pack": "node scripts/pack.mjs"
   },
   "dependencies": {
-    "@opencode/plugin": "2.6.4",
     "jsonc-parser": "^3.3.1"
   },
   "devDependencies": {
+    "@opencode/plugin": "2.6.4",
     "@types/node": "24.12.2",
     "typescript": "5.9.3"
   }

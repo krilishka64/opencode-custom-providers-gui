@@ -66,8 +66,8 @@ Managing selected models and saving or deleting a provider configuration.
 
 ## Requirements
 
-- [OpenCode Desktop](https://opencode.ai) `2.6.4` or newer (the Psychoscript GUI
-  plugin API, `@opencode/plugin` `2.6.4`).
+- [OpenCode Desktop](https://opencode.ai) `2.6.4` or newer, with the
+  Psychoscript GUI plugin API (manifest `contract = "1.22"`).
 - Node.js 20+ and [pnpm](https://pnpm.io) (or `npm` / `bun`).
 
 ## Installation
@@ -81,46 +81,47 @@ cd opencode-custom-providers-gui
 
 ### Option 1: Automatic setup (Recommended)
 
-Install dependencies, then let the setup script build the server half and
-register the plugin folder in your OpenCode config:
+Release archives already carry the compiled server half in `dist/`, so
+installing needs no compiler: install the runtime dependency and let the setup
+script register the folder.
 
 ```sh
-bun install
-bun run setup
+pnpm install --prod
+pnpm run setup
 
 # or with npm
-npm install
+npm install --omit=dev
 npm run setup
 
-# or with pnpm
-pnpm install
-pnpm run setup
+# or with bun
+bun install --production
+bun run setup
 ```
 
-`setup` checks for `dist/index.js` and the `gui/` half, builds the server when
-it is missing, and adds the absolute path
-of this folder to the `"plugins"` array of your global config
-(`$OPENCODE_CONFIG`, else `$XDG_CONFIG_HOME/opencode/opencode.jsonc`, else
+`setup` checks that `node_modules` holds the packages the plugin imports, runs
+`pnpm install --prod` itself when they are missing, and adds the absolute path of
+this folder to the `"plugins"` array of your global config (`$OPENCODE_CONFIG`,
+else `$XDG_CONFIG_HOME/opencode/opencode.jsonc`, else
 `~/.config/opencode/opencode.json`). The file is edited as JSONC, so existing
 settings and comments are preserved, and the path is not added twice. When the
-config does not exist yet, a minimal one is created.
+config does not exist yet, a minimal one is created. `dist/` is built only when
+it is missing, which happens in a source checkout.
 
 Then restart OpenCode Desktop and open **Settings → Custom Providers**.
 
 ### Option 2: Manual configuration
 
-Build the server half:
+Install the runtime dependency. A source checkout also has to build the server
+half; a release archive already contains it.
 
 ```sh
-bun run build
-# or: npm run build
-# or: pnpm run build
+pnpm install --prod
+pnpm run build   # source checkout only, when dist/ is missing
 ```
 
-The build writes `dist/index.js` (the server part, which also owns the config
-file and HTTP requests). The settings tab is plain Psychoscript in `gui/`
-(`plugin.toml`, `init.ts` and `locales/`) and is loaded as-is, with no build
-step.
+`dist/index.js` is the server part, which also owns the config file and HTTP
+requests. The settings tab is plain Psychoscript in `gui/` (`plugin.toml`,
+`init.ts` and `locales/`) and is loaded as-is, with no build step.
 
 Then add the absolute path of this folder to the `"plugins"` array in your
 global config at `~/.config/opencode/opencode.json`
@@ -178,11 +179,13 @@ pnpm run update
 - If OpenCode Desktop is running, it asks before closing it; `--force` skips
   the question.
 - The archive is unpacked into `opencode-custom-providers-gui-<version>` next to
-  the current folder, the vendor icon cache is copied over, and
-  `pnpm install`, `pnpm run typecheck` and `pnpm run build` run there. Only when
-  all three pass does the script rewrite the plugin path in the global config,
-  removing any older `opencode-custom-providers-gui*` entry so no duplicate is
-  left behind. A `.bak` copy of the config is written first.
+  the current folder and the vendor icon cache is copied over. A release archive
+  ships `dist/`, so only `pnpm install --prod` runs there; an archive without a
+  compiled server half falls back to `pnpm install`, `pnpm run typecheck` and
+  `pnpm run build`. Only when the new folder is runnable does the script rewrite
+  the plugin path in the global config, removing any older
+  `opencode-custom-providers-gui*` entry so no duplicate is left behind. A
+  `.bak` copy of the config is written first.
 
 After a successful update, restart OpenCode Desktop. The previous folder can be
 deleted by hand once the new version runs.
@@ -213,9 +216,17 @@ Provider entries are written as `provider.<id>` with
 ## Development
 
 ```sh
+pnpm install         # full toolchain: TypeScript and the host GUI types
 pnpm run typecheck   # server tsc --noEmit + gui/init.ts typecheck
 pnpm run build       # compile the server half to dist/
+pnpm run pack        # typecheck, build and write the release archive
 ```
+
+`pnpm run pack` refuses to start when `package.json` and `gui/plugin.toml`
+disagree on the version, and writes
+`opencode-custom-providers-gui-<version>.zip` with `dist/`, `gui/`, `scripts/`,
+`package.json`, the lockfile, `README.md` and `LICENSE` — no sources, no
+`node_modules`.
 
 The window half in `gui/` has no build step: the app transpiles and loads
 `gui/plugin.toml` + `gui/init.ts` directly. In development,
@@ -232,10 +243,10 @@ changes.
 
 ```
 gui/          window half: plugin.toml, init.ts, locales/*.json (no build)
-src/          server half: RPC contract, config editing, icons
-scripts/      setup.mjs, remove.mjs and update.mjs
+src/          server sources: RPC contract, config editing, icons (dev only)
+dist/         compiled server half, shipped in releases
+scripts/      setup.mjs, remove.mjs, update.mjs, pack.mjs
 docs/         screenshots
-dist/         compiled server half (git-ignored)
 ```
 
 ## License

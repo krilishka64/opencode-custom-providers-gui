@@ -144,14 +144,15 @@ function rpcResult<T>(json: unknown): T | null {
 }
 
 /**
- * Monochrome vendor logos paint with `currentColor`. An image drawn from a data
- * URL inherits no CSS, so `currentColor` would fall back to black and vanish on
- * the dark theme. Substituting a neutral grey keeps every logo readable on both.
+ * Monochrome vendor logos paint with `currentColor`. An image drawn from an SVG
+ * handle inherits no CSS, so `currentColor` would fall back to black and vanish
+ * on the dark theme. Substituting a neutral grey keeps every logo readable on
+ * both.
  */
 const ICON_TINT = "#9ca3af"
 
-function svgUrl(markup: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup.replace(/currentColor/gi, ICON_TINT))}`
+function tintIcon(markup: string): string {
+  return markup.replace(/currentColor/gi, ICON_TINT)
 }
 
 export default plugin.defineWindow((ctx) => {
@@ -159,6 +160,7 @@ export default plugin.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n")
   const Dialog = ctx.GetService("Dialog")
   const System = ctx.GetService("System")
+  const Images = ctx.GetService("Images")
 
   const t = (key: string, args?: Record<string, any>): string => I18n.T(key, args)
 
@@ -199,6 +201,35 @@ export default plugin.defineWindow((ctx) => {
 
   let lastIdInvalid = false
   let lastUrlInvalid = false
+
+  // `ui.image` given only `src` loads off the UI thread: the rows of a freshly
+  // shown page paint their 20x20 boxes before the logo lands, which reads as
+  // black squares until another render rebuilds them from the image cache.
+  // `Images.FromSvg` decodes the markup on the spot (measured on 2.6.4: the
+  // handle is already `loaded` in the same tick), so the cache keeps one handle
+  // per logo and a warmed cache paints every row on its first frame.
+  const iconHandles = new Map<string, ImageId | null>()
+
+  function iconHandle(markup: string): ImageId | null {
+    const tinted = tintIcon(markup)
+    const cached = iconHandles.get(tinted)
+    if (cached !== undefined) return cached
+    const handle = Images.FromSvg(tinted) ?? null
+    iconHandles.set(tinted, handle)
+    return handle
+  }
+
+  /**
+   * Decodes every logo of a fresh listing before the page renders, so a row
+   * never paints the fallback glyph for an icon that does exist. Call it before
+   * the `changed.Fire()` that shows the list: a logo decoded during the render
+   * would need another frame, and at rest the window does not draw one.
+   */
+  function prewarmIcons(): void {
+    for (const icon of Object.values(icons)) {
+      if (icon && icon.type === "svg" && icon.content) iconHandle(icon.content)
+    }
+  }
 
   const builtins = (): readonly string[] => (builtinList.length > 0 ? builtinList : FALLBACK_BUILTINS)
 
@@ -348,6 +379,7 @@ export default plugin.defineWindow((ctx) => {
       builtinList = result.builtins?.length ? result.builtins : [...FALLBACK_BUILTINS]
       providers = result.providers ?? []
       icons = result.icons ?? {}
+      prewarmIcons()
       if (select) {
         const found = providers.find((provider) => provider.id === select)
         if (found) applyProvider(found)
@@ -607,6 +639,9 @@ export default plugin.defineWindow((ctx) => {
       fetching = false
       fetched = result.models ?? []
       icons = { ...icons, ...(result.icons ?? {}) }
+      // Decode the new logos before the status line fires the redraw that shows
+      // the list, so the very first frame of every page carries real icons.
+      prewarmIcons()
       modelsPage = 0
       setStatus("ok", t("statusFetched", { count: fetched.length }))
     } catch (cause) {
@@ -643,14 +678,18 @@ export default plugin.defineWindow((ctx) => {
     }
   }
 
+  // The real logo, or - only when the vendor ships no SVG, the decode failed or
+  // the handle is still loading - the built-in glyph. `Images.State` is read in
+  // the render, so the host redraws once a pending handle lands or fails.
   function vendorIcon(model: ProviderModel): UiNode {
     const icon = icons[model.id]
     const fallback = ui.icon("models", { size: 18, color: "text-weaker" })
-    if (!icon || icon.type !== "svg" || !icon.content) {
+    const handle = icon && icon.type === "svg" && icon.content ? iconHandle(icon.content) : null
+    if (!handle || Images.State(handle).status !== "loaded") {
       return ui.box({ key: `cp-vi-${model.id}`, w: 20, h: 20, center: true }, [fallback])
     }
     return ui.box({ key: `cp-vi-${model.id}`, w: 20, h: 20, center: true }, [
-      ui.image({ src: svgUrl(icon.content), w: 20, h: 20, fit: "contain", radius: 4 }, fallback),
+      ui.image({ key: `cp-img-${model.id}`, image: handle, w: 20, h: 20, fit: "contain", radius: 4 }, fallback),
     ])
   }
 

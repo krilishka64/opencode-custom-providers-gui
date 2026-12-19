@@ -1,4 +1,7 @@
-import { Rpc } from "@opencode/plugin/rpc"
+// Type-only: `Rpc.define` from the host is an identity function that only
+// rejects error names starting with `rpc.` (none are used here), so the
+// definition can be a plain object and the host package stays a dev dependency.
+import type { Rpc } from "@opencode/plugin/rpc"
 
 export interface ProviderModel {
   readonly id: string
@@ -114,7 +117,7 @@ const PROVIDERS = {
  * The methods the desktop window calls. They run in the OpenCode server, which
  * owns the filesystem and the network; the window only draws the result.
  */
-export const CustomProviders = Rpc.define({
+export const CustomProviders = {
   id: "custom-providers",
   methods: {
     list: {
@@ -218,4 +221,4 @@ export const CustomProviders = Rpc.define({
     },
   },
   events: {},
-})
+} as const satisfies Rpc.PortableDefinition

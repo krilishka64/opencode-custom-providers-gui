@@ -3,11 +3,12 @@
  * Installs a newer release of this plugin next to the current folder.
  *
  * The script never overwrites the current folder: it unpacks the archive into
- * `<parent>/opencode-custom-providers-gui-<version>`, builds it there, and only
- * then points the global OpenCode config at the new folder. The config is JSONC
- * and is edited with `jsonc-parser`, so comments, formatting and unrelated keys
- * survive. Nothing is written to the config until install, typecheck and build
- * all succeed.
+ * `<parent>/opencode-custom-providers-gui-<version>`, installs its dependencies,
+ * and only then points the global OpenCode config at the new folder. A release
+ * archive ships `dist/`, so it needs `pnpm install --prod` alone; a source
+ * checkout falls back to install, typecheck and build. The config is JSONC and
+ * is edited with `jsonc-parser`, so comments, formatting and unrelated keys
+ * survive. Nothing is written to the config until the new folder is ready.
  */
 import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -276,6 +277,13 @@ function pointConfigAt(file, target) {
   return { configPath: file, backupPath: exists ? `${file}.bak` : null }
 }
 
+/** Whether a folder can run as is: compiled server half plus the window half. */
+function isReady(dir) {
+  return ["dist/index.js", "dist/contract.js", "gui/plugin.toml", "gui/init.ts"].every((rel) =>
+    fs.existsSync(path.join(dir, rel)),
+  )
+}
+
 async function main() {
   const current = currentVersion()
   console.log(`Current version: ${formatVersion(current)}`)
@@ -317,9 +325,16 @@ async function main() {
     if (copyIcons(target)) console.log("→ Copied the vendor icon cache")
 
     console.log("")
-    run("pnpm", ["install"], target)
-    run("pnpm", ["run", "typecheck"], target)
-    run("pnpm", ["run", "build"], target)
+    if (isReady(target)) {
+      // A release archive already carries the compiled server half, so the
+      // install is the whole job: no compiler, no typecheck, no build.
+      run("pnpm", ["install", "--prod"], target)
+    } else {
+      run("pnpm", ["install"], target)
+      run("pnpm", ["run", "typecheck"], target)
+      run("pnpm", ["run", "build"], target)
+    }
+    if (!isReady(target)) throw new Error(`the new folder is not runnable: ${target}`)
     console.log("")
   } catch (cause) {
     // The half-built folder would block the next run: drop it, the old one stays.
