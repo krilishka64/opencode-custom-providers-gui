@@ -54,9 +54,9 @@ Managing selected models and saving or deleting a provider configuration.
   cached Lobe Icons manifest supplies the real monochrome slug set, a cached
   models.dev index maps model families to their lab (`nemotron` → `nvidia`),
   and a small built-in map covers the first offline run. `-color` and `-text`
-  variants are never requested. Logos are cached locally in
-  `assets/vendor-icons` and drawn as small tinted images next to each model.
-  Vendors without a logo get the built-in models icon.
+  variants are never requested. Logos are cached locally and drawn as small
+  tinted images next to each model. Vendors without a logo get the built-in
+  models icon.
 - **RU/EN localization.** The UI language follows the OpenCode interface
   language; the copy ships as `gui/locales/en.json` and `gui/locales/ru.json`.
 - **Safe `opencode.json` editing.** The global config is parsed as JSONC and
@@ -223,9 +223,10 @@ The window half in `gui/` has no build step: the app transpiles and loads
 and reloads the plugin when a file is saved.
 
 Downloaded logos and the two metadata caches (`manifest.json` for the Lobe slug
-list, `models-index.json` for models.dev) land in `assets/vendor-icons/` and are
-ignored by git. Delete that folder to force a clean re-download; the resolver
-also clears it automatically whenever `CACHE_VERSION` changes.
+list, `models-index.json` for models.dev) go into a `vendor-icons` cache folder
+the server half creates on first use. Delete that folder to force a clean
+re-download; the resolver also clears it automatically whenever `CACHE_VERSION`
+changes.
 
 ## Project layout
 
@@ -233,7 +234,6 @@ also clears it automatically whenever `CACHE_VERSION` changes.
 gui/          window half: plugin.toml, init.ts, locales/*.json (no build)
 src/          server half: RPC contract, config editing, icons
 scripts/      setup.mjs, remove.mjs and update.mjs
-assets/       vendor icon cache (git-ignored, except .gitkeep)
 docs/         screenshots
 dist/         compiled server half (git-ignored)
 ```
