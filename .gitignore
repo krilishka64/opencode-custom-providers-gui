@@ -1,17 +1,21 @@
-# Dependencies
+# Installed packages: never commit.
 node_modules/
 
-# Compiled server half
-dist/
-
-# Runtime vendor icon cache: manifest.json, models-index.json and the SVGs are
-# downloaded on first use and rebuilt whenever CACHE_VERSION changes.
+# Runtime caches written by the server half: downloaded logos and the two
+# metadata files (Lobe slug list, models.dev index). Rebuilt on demand.
 assets/vendor-icons/
 
-# Local config backups and logs
-*.bak
-*.log
+# dist/ is the compiled server half and IS shipped in the release archive:
+# it is intentionally not ignored. Run `pnpm run build` before packing.
 
-# OS clutter
-Thumbs.db
-.DS_Store
+# Local artifacts: release archives, screenshots and probe recordings.
+*.zip
+*.png
+*.log
+*.jsonl
+screenshots/
+.screenshots/
+.tmp/
+
+# Screenshots that belong in the docs stay tracked.
+!docs/**
